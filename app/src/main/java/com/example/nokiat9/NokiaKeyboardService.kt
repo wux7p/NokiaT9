@@ -290,11 +290,11 @@ class NokiaKeyboardService : InputMethodService() {
 try {
 activeTrack?.stop()
 activeTrack?.release()
-} catch (: Exception) {
+} catch (_: Exception) {
 }
 try {
 unregisterReceiver(screenReceiver)
-} catch (: Exception) {
+} catch (_: Exception) {
 }
 toneGen?.release()
 super.onDestroy()
