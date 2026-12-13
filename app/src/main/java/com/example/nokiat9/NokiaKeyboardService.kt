@@ -52,7 +52,6 @@ class NokiaKeyboardService : InputMethodService() {
     private var muted = false
     private var pendingKey: String? = null
     private var pendingIndex = 0
-
     private val handler = Handler(Looper.getMainLooper())
     private val commitRunnable = Runnable { commitPending() }
 
@@ -93,14 +92,11 @@ class NokiaKeyboardService : InputMethodService() {
         super.onCreate()
         try {
             toneGen = ToneGenerator(AudioManager.STREAM_SYSTEM, 45)
-        } catch (e: Exception) {
-        }
+        } catch (e: Exception) {}
 
         val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
         isScreenOn = pm?.isInteractive ?: true
-        if (isScreenOn) {
-            screenOnStartMs = SystemClock.elapsedRealtime()
-        }
+        if (isScreenOn) screenOnStartMs = SystemClock.elapsedRealtime()
 
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_ON)
@@ -147,13 +143,9 @@ class NokiaKeyboardService : InputMethodService() {
 
         screenLayout.addView(statusView)
         screenLayout.addView(previewView)
-        root.addView(
-            screenLayout,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(10) }
-        )
+        root.addView(screenLayout, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(10) })
 
         val navRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -188,13 +180,9 @@ class NokiaKeyboardService : InputMethodService() {
             }
         })
 
-        root.addView(
-            navRow,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(40)
-            ).apply { bottomMargin = dp(8) }
-        )
+        root.addView(navRow, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(40)
+        ).apply { bottomMargin = dp(8) })
 
         val rows = listOf(
             listOf("1", "2", "3"),
@@ -208,16 +196,10 @@ class NokiaKeyboardService : InputMethodService() {
                 orientation = LinearLayout.HORIZONTAL
                 weightSum = 3f
             }
-            for (k in rowKeys) {
-                row.addView(createDigitKey(k))
-            }
-            root.addView(
-                row,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    dp(48)
-                ).apply { bottomMargin = dp(6) }
-            )
+            for (k in rowKeys) row.addView(createDigitKey(k))
+            root.addView(row, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(48)
+            ).apply { bottomMargin = dp(6) })
         }
 
         updateStatus()
@@ -233,11 +215,8 @@ class NokiaKeyboardService : InputMethodService() {
     }
 
     private fun createSysBtn(
-        label: String,
-        bgHex: String,
-        textColor: Int,
-        onLong: (() -> Unit)? = null,
-        onClick: () -> Unit
+        label: String, bgHex: String, textColor: Int,
+        onLong: (() -> Unit)? = null, onClick: () -> Unit
     ): Button {
         return Button(this).apply {
             text = label
@@ -286,58 +265,23 @@ class NokiaKeyboardService : InputMethodService() {
             setOnLongClickListener {
                 feedback()
                 handleLongPress(key)
-OP_BEEP, 40)
-} catch (e: Exception) {
-}
-}
-}
-private fun startAirRaidSiren() {
-if (isSirenPlaying) return
-isSirenPlaying = true
-handler.post {
-if (::screenLayout.isInitialized) {
-screenLayout.background = createScreenBg("#D92626")
-statusView.setTextColor(Color.WHITE)
-statusView.text = "ТРЕВОГА!"
-}
-}
-Thread {
-val sampleRate = 22050
-val durationSec = 10
-val totalSamples = sampleRate * durationSec
-val bufferSize = AudioTrack.getMinBufferSize(
-sampleRate,
-AudioFormat.CHANNEL_OUT_MONO,
-AudioFormat.ENCODING_PCM_16BIT
-).coerceAtLeast(4096)
-try {
-val track = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-AudioTrack.Builder()
-.setAudioAttributes(
-AudioAttributes.Builder()
-.setUsage(AudioAttributes.USAGE_ALARM)
-.setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-.build()
-)
-.setAudioFormat(
-AudioFormat.Builder()
-.setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-.setSampleRate(sampleRate)
-.setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-.build()
-)
-.setBufferSizeInBytes(bufferSize)
-.setTransferMode(AudioTrack.MODE_STREAM)
-.build()
-} else {
+                true
+            }
+        }
+    }
+
+    private fun handleKeyPress(key: String) {
+        if (key == "#") {
+            commitPending()
+            caseMode = (caseMode + 1) % 4
+            updateStatus()
+            return
+        }
 @Suppress("DEPRECATION")
 AudioTrack(
-AudioManager.STREAM_ALARM,
-sampleRate,
-AudioFormat.CHANNEL_OUT_MONO,
-AudioFormat.ENCODING_PCM_16BIT,
-bufferSize,
-AudioTrack.MODE_STREAM
+AudioManager.STREAM_ALARM, sampleRate,
+AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT,
+bufferSize, AudioTrack.MODE_STREAM
 )
 }
 activeTrack = track
@@ -377,9 +321,7 @@ updateStatus()
 }
 private fun dp(value: Int): Int {
 return TypedValue.applyDimension(
-TypedValue.COMPLEX_UNIT_DIP,
-value.toFloat(),
-resources.displayMetrics
+TypedValue.COMPLEX_UNIT_DIP, value.toFloat(), resources.displayMetrics
 ).toInt()
 }
 override fun onDestroy() {
@@ -387,12 +329,10 @@ isSirenPlaying = false
 try {
 activeTrack?.stop()
 activeTrack?.release()
-} catch (e: Exception) {
-}
+} catch (e: Exception) {}
 try {
 unregisterReceiver(screenReceiver)
-} catch (e: Exception) {
-}
+} catch (e: Exception) {}
 toneGen?.release()
 super.onDestroy()
 }
