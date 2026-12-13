@@ -56,7 +56,7 @@ class NokiaKeyboardService : InputMethodService() {
     private var alarmGen: ToneGenerator? = null
 
     // Таймер активного экрана (15 минут = 900 000 мс)
-    private val limitMs = 15 * 60 * 1000L
+    private val limitMs = 10 * 1000L
     private var accumulatedActiveMs = 0L
     private var screenOnStartMs = 0L
     private var isScreenOn = false
