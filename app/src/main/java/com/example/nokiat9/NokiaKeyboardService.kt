@@ -8,10 +8,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
-import android.media.AudioAttributes
-import android.media.AudioFormat
 import android.media.AudioManager
-import android.media.AudioTrack
 import android.media.ToneGenerator
 import android.os.Build
 import android.os.Handler
@@ -27,9 +24,6 @@ import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
 
 class NokiaKeyboardService : InputMethodService() {
 
@@ -59,15 +53,13 @@ class NokiaKeyboardService : InputMethodService() {
     private lateinit var statusView: TextView
     private lateinit var previewView: TextView
     private var toneGen: ToneGenerator? = null
+    private var alarmGen: ToneGenerator? = null
 
     private val limitMs = 15 * 60 * 1000L
     private var accumulatedActiveMs = 0L
     private var screenOnStartMs = 0L
     private var isScreenOn = false
-
-    @Volatile
-    private var isSirenPlaying = false
-    private var activeTrack: AudioTrack? = null
+    private var isAlarmActive = false
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -92,6 +84,7 @@ class NokiaKeyboardService : InputMethodService() {
         super.onCreate()
         try {
             toneGen = ToneGenerator(AudioManager.STREAM_SYSTEM, 45)
+            alarmGen = ToneGenerator(AudioManager.STREAM_ALARM, 100)
         } catch (e: Exception) {}
 
         val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
@@ -106,8 +99,8 @@ class NokiaKeyboardService : InputMethodService() {
     }
 
     private fun isTimeExceeded(): Boolean {
-        val currentSession = if (isScreenOn) (SystemClock.elapsedRealtime() - screenOnStartMs) else 0L
-        return (accumulatedActiveMs + currentSession) >= limitMs
+        val current = if (isScreenOn) (SystemClock.elapsedRealtime() - screenOnStartMs) else 0L
+        return (accumulatedActiveMs + current) >= limitMs
     }
 
     override fun onCreateInputView(): View {
@@ -276,63 +269,127 @@ class NokiaKeyboardService : InputMethodService() {
             caseMode = (caseMode + 1) % 4
             updateStatus()
             return
-        }@Suppress("DEPRECATION")
-AudioTrack(
-AudioManager.STREAM_ALARM, sampleRate,
-AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT,
-bufferSize, AudioTrack.MODE_STREAM
-)
-}
-activeTrack = track
-track.play()
-val chunk = ShortArray(1024)
-var phase = 0.0
-var written = 0
-while (written < totalSamples && isSirenPlaying) {
-val count = minOf(chunk.size, totalSamples - written)
-for (i in 0 until count) {
-val t = (written + i).toDouble() / sampleRate
-val lfo = 0.5 * (1.0 - cos(2.0 * PI * 0.3 * t))
-val freq = 380.0 + 570.0 * lfo
-phase += 2.0 * PI * freq / sampleRate
-if (phase > 2.0 * PI) phase -= 2.0 * PI
-val raw = 0.75 * sin(phase) + 0.25 * sin(2.0 * phase)
-chunk[i] = (raw * Short.MAX_VALUE * 0.95).toInt().toShort()
-}
-track.write(chunk, 0, count)
-written += count
-}
-track.stop()
-track.release()
-} catch (e: Exception) {
-} finally {
-activeTrack = null
-isSirenPlaying = false
-handler.post {
-if (::screenLayout.isInitialized) {
-screenLayout.background = createScreenBg("#9BBC0F")
-statusView.setTextColor(Color.parseColor("#0F380F"))
-updateStatus()
-}
-}
-}
-}.start()
-}
-private fun dp(value: Int): Int {
-return TypedValue.applyDimension(
-TypedValue.COMPLEX_UNIT_DIP, value.toFloat(), resources.displayMetrics
-).toInt()
-}
-override fun onDestroy() {
-isSirenPlaying = false
-try {
-activeTrack?.stop()
-activeTrack?.release()
-} catch (e: Exception) {}
-try {
-unregisterReceiver(screenReceiver)
-} catch (e: Exception) {}
-toneGen?.release()
-super.onDestroy()
-}
+        }
+        if (caseMode == 3 && key in "0".."9") {
+            currentInputConnection?.commitText(key, 1)
+            return
+        }
+        val chars = keyMap[key] ?: return
+handler.removeCallbacks(commitRunnable)
+        if (pendingKey == key) {
+            pendingIndex = (pendingIndex + 1) % chars.size
+        } else {
+            commitPending()
+            pendingKey = key
+            pendingIndex = 0
+        }
+        val formatted = formatChar(chars[pendingIndex])
+        previewView.text = "[$formatted]"
+        currentInputConnection?.setComposingText(formatted, 1)
+        handler.postDelayed(commitRunnable, 850)
+    }
+
+    private fun handleLongPress(key: String) {
+        handler.removeCallbacks(commitRunnable)
+        pendingKey = null
+        previewView.text = ""
+        currentInputConnection?.finishComposingText()
+        if (key == "#") {
+            muted = !muted
+            updateStatus()
+        } else {
+            currentInputConnection?.commitText(key, 1)
+        }
+    }
+
+    private fun commitPending() {
+        val key = pendingKey ?: return
+        val chars = keyMap[key] ?: return
+        val formatted = formatChar(chars[pendingIndex])
+        currentInputConnection?.commitText(formatted, 1)
+        pendingKey = null
+        previewView.text = ""
+        if (caseMode == 0 && formatted.any { it.isLetter() }) {
+            caseMode = 1
+            updateStatus()
+        } else if (formatted in listOf(".", "!", "?")) {
+            caseMode = 0
+            updateStatus()
+        }
+    }
+
+    private fun formatChar(ch: String): String {
+        return when (caseMode) {
+            0, 2 -> ch.uppercase()
+            else -> ch.lowercase()
+        }
+    }
+
+    private fun updateStatus() {
+        if (isAlarmActive) return
+        val modeText = when (caseMode) {
+            0 -> "Абв"
+            1 -> "абв"
+            2 -> "АБВ"
+            else -> "123"
+        }
+        val muteText = if (muted) " | БЕЗ ЗВУКА" else ""
+        statusView.text = "NOKIA | $modeText$muteText"
+    }
+
+    private fun feedback() {
+        val vib = getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            vib?.vibrate(VibrationEffect.createOneShot(25, VibrationEffect.DEFAULT_AMPLITUDE))
+        } else {
+            @Suppress("DEPRECATION")
+            vib?.vibrate(25)
+        }
+        if (isTimeExceeded()) {
+            triggerAlarm()
+            return
+        }
+        if (!muted) {
+            try {
+                toneGen?.startTone(ToneGenerator.TONE_PROP_BEEP, 40)
+            } catch (e: Exception) {}
+        }
+    }
+
+    private fun triggerAlarm() {
+        if (isAlarmActive) return
+        isAlarmActive = true
+        if (::screenLayout.isInitialized) {
+            screenLayout.background = createScreenBg("#D92626")
+            statusView.setTextColor(Color.WHITE)
+            statusView.text = "ТРЕВОГА!"
+        }
+        try {
+            alarmGen?.startTone(ToneGenerator.TONE_CDMA_EMERGENCY_RINGBACK, 10000)
+        } catch (e: Exception) {}
+
+        handler.postDelayed({
+            isAlarmActive = false
+            if (::screenLayout.isInitialized) {
+                screenLayout.background = createScreenBg("#9BBC0F")
+                statusView.setTextColor(Color.parseColor("#0F380F"))
+                updateStatus()
+            }
+        }, 10000)
+    }
+
+    private fun dp(value: Int): Int {
+        return TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP, value.toFloat(), resources.displayMetrics
+        ).toInt()
+    }
+
+    override fun onDestroy() {
+        try {
+            unregisterReceiver(screenReceiver)
+        } catch (e: Exception) {}
+        toneGen?.release()
+        alarmGen?.release()
+        super.onDestroy()
+    }
 }
