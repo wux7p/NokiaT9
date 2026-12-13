@@ -55,7 +55,7 @@ class NokiaKeyboardService : InputMethodService() {
     private var toneGen: ToneGenerator? = null
     private var alarmGen: ToneGenerator? = null
 
-    private val limitMs = 15 * 60 * 1000L
+    private val limitMs = 10 * 1000L
     private var accumulatedActiveMs = 0L
     private var screenOnStartMs = 0L
     private var isScreenOn = false
