@@ -28,6 +28,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.sin
 
 class NokiaKeyboardService : InputMethodService() {
@@ -60,7 +61,6 @@ class NokiaKeyboardService : InputMethodService() {
     private lateinit var previewView: TextView
     private var toneGen: ToneGenerator? = null
 
-    // Таймер активного экрана (15 минут = 900 000 мс)
     private val limitMs = 15 * 60 * 1000L
     private var accumulatedActiveMs = 0L
     private var screenOnStartMs = 0L
@@ -93,7 +93,8 @@ class NokiaKeyboardService : InputMethodService() {
         super.onCreate()
         try {
             toneGen = ToneGenerator(AudioManager.STREAM_SYSTEM, 45)
-        } catch (_: Exception) {}
+        } catch (_: Exception) {
+        }
 
         val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
         isScreenOn = pm?.isInteractive ?: true
@@ -146,9 +147,13 @@ class NokiaKeyboardService : InputMethodService() {
 
         screenLayout.addView(statusView)
         screenLayout.addView(previewView)
-        root.addView(screenLayout, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { bottomMargin = dp(10) })
+        root.addView(
+            screenLayout,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) }
+        )
 
         val navRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -183,9 +188,13 @@ class NokiaKeyboardService : InputMethodService() {
             }
         })
 
-        root.addView(navRow, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(40)
-        ).apply { bottomMargin = dp(8) })
+        root.addView(
+            navRow,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(40)
+            ).apply { bottomMargin = dp(8) }
+        )
 
         val rows = listOf(
             listOf("1", "2", "3"),
@@ -202,9 +211,13 @@ class NokiaKeyboardService : InputMethodService() {
             for (k in rowKeys) {
                 row.addView(createDigitKey(k))
             }
-            root.addView(row, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(48)
-            ).apply { bottomMargin = dp(6) })
+            root.addView(
+                row,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    dp(48)
+                ).apply { bottomMargin = dp(6) }
+            )
         }
 
         updateStatus()
@@ -220,8 +233,11 @@ class NokiaKeyboardService : InputMethodService() {
     }
 
     private fun createSysBtn(
-        label: String, bgHex: String, textColor: Int,
-        onLong: (() -> Unit)? = null, onClick: () -> Unit
+        label: String,
+        bgHex: String,
+        textColor: Int,
+        onLong: (() -> Unit)? = null,
+        onClick: () -> Unit
     ): Button {
         return Button(this).apply {
             text = label
@@ -270,91 +286,17 @@ class NokiaKeyboardService : InputMethodService() {
             setOnLongClickListener {
                 feedback()
                 handleLongPress(key)
-                true
-            }
-        }
-    }
-
-    private fun handleKeyPress(key: String) {
-        if (key == "#") {
-            commitPending()
-            caseMode = (caseMode + 1) % 4.setUsage(AudioAttributes.USAGE_ALARM)
-.setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-.build()
-)
-.setAudioFormat(
-AudioFormat.Builder()
-.setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-.setSampleRate(sampleRate)
-.setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-.build()
-)
-.setBufferSizeInBytes(bufferSize)
-.setTransferMode(AudioTrack.MODE_STREAM)
-.build()
-} else {
-@Suppress("DEPRECATION")
-AudioTrack(
-AudioManager.STREAM_ALARM,
-sampleRate,
-AudioFormat.CHANNEL_OUT_MONO,
-AudioFormat.ENCODING_PCM_16BIT,
-bufferSize,
-AudioTrack.MODE_STREAM
-)
-}
-activeTrack = track
-track.play()
-val chunk = ShortArray(1024)
-var phase = 0.0
-var written = 0
-while (written < totalSamples && isSirenPlaying) {
-val count = minOf(chunk.size, totalSamples - written)
-for (i in 0 until count) {
-val t = (written + i).toDouble() / sampleRate
-// Волна сирены: полный цикл подъёма и спада каждые 3.3 секунды (3 волны за 10 сек)
-val lfo = 0.5 * (1.0 - kotlin.math.cos(2.0 * PI * 0.3 * t))
-val freq = 380.0 + 570.0 * lfo
-phase += 2.0 * PI * freq / sampleRate
-if (phase > 2.0 * PI) phase -= 2.0 * PI
-// Добавляем гармоники для жёсткого металлического тембра уличной сирены
-val raw = 0.75 * sin(phase) + 0.25 * sin(2.0 * phase)
-chunk[i] = (raw * Short.MAX_VALUE * 0.95).toInt().toShort()
-}
-track.write(chunk, 0, count)
-written += count
-}
-track.stop()
-track.release()
-} catch (_: Exception) {
-} finally {
-activeTrack = null
-isSirenPlaying = false
-handler.post {
-if (::screenLayout.isInitialized) {
-screenLayout.background = createScreenBg("#9BBC0F")
-statusView.setTextColor(Color.parseColor("#0F380F"))
-updateStatus()
-}
-}
-}
-}.start()
-}
-private fun dp(value: Int): Int {
-return TypedValue.applyDimension(
-TypedValue.COMPLEX_UNIT_DIP, value.toFloat(), resources.displayMetrics
-).toInt()
-}
-override fun onDestroy() {
-isSirenPlaying = false
+                isSirenPlaying = false
 try {
 activeTrack?.stop()
 activeTrack?.release()
-} catch (: Exception) {}
+} catch (: Exception) {
+}
 try {
 unregisterReceiver(screenReceiver)
-} catch (: Exception) {}
+} catch (: Exception) {
+}
 toneGen?.release()
 super.onDestroy()
 }
-}
+        }
