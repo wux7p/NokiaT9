@@ -8,7 +8,10 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
+import android.media.AudioAttributes
+import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioTrack
 import android.media.ToneGenerator
 import android.os.Build
 import android.os.Handler
@@ -24,6 +27,8 @@ import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import kotlin.math.PI
+import kotlin.math.sin
 
 class NokiaKeyboardService : InputMethodService() {
 
@@ -50,16 +55,20 @@ class NokiaKeyboardService : InputMethodService() {
     private val handler = Handler(Looper.getMainLooper())
     private val commitRunnable = Runnable { commitPending() }
 
+    private lateinit var screenLayout: LinearLayout
     private lateinit var statusView: TextView
     private lateinit var previewView: TextView
     private var toneGen: ToneGenerator? = null
-    private var alarmGen: ToneGenerator? = null
 
     // Таймер активного экрана (15 минут = 900 000 мс)
-    private val limitMs = 10 * 1000L
+    private val limitMs = 15 * 60 * 1000L
     private var accumulatedActiveMs = 0L
     private var screenOnStartMs = 0L
     private var isScreenOn = false
+
+    @Volatile
+    private var isSirenPlaying = false
+    private var activeTrack: AudioTrack? = null
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -84,7 +93,6 @@ class NokiaKeyboardService : InputMethodService() {
         super.onCreate()
         try {
             toneGen = ToneGenerator(AudioManager.STREAM_SYSTEM, 45)
-            alarmGen = ToneGenerator(AudioManager.STREAM_ALARM, 100)
         } catch (_: Exception) {}
 
         val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
@@ -112,14 +120,10 @@ class NokiaKeyboardService : InputMethodService() {
             setPadding(dp(12), dp(10), dp(12), dp(14))
         }
 
-        val screen = LinearLayout(this).apply {
+        screenLayout = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#9BBC0F"))
-                cornerRadius = dp(8).toFloat()
-                setStroke(dp(3), Color.parseColor("#5C6678"))
-            }
+            background = createScreenBg("#9BBC0F")
             setPadding(dp(10), dp(6), dp(10), dp(6))
         }
 
@@ -140,9 +144,9 @@ class NokiaKeyboardService : InputMethodService() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
 
-        screen.addView(statusView)
-        screen.addView(previewView)
-        root.addView(screen, LinearLayout.LayoutParams(
+        screenLayout.addView(statusView)
+        screenLayout.addView(previewView)
+        root.addView(screenLayout, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { bottomMargin = dp(10) })
 
@@ -207,6 +211,14 @@ class NokiaKeyboardService : InputMethodService() {
         return root
     }
 
+    private fun createScreenBg(hexColor: String): GradientDrawable {
+        return GradientDrawable().apply {
+            setColor(Color.parseColor(hexColor))
+            cornerRadius = dp(8).toFloat()
+            setStroke(dp(3), Color.parseColor("#5C6678"))
+        }
+    }
+
     private fun createSysBtn(
         label: String, bgHex: String, textColor: Int,
         onLong: (() -> Unit)? = null, onClick: () -> Unit
@@ -266,94 +278,67 @@ class NokiaKeyboardService : InputMethodService() {
     private fun handleKeyPress(key: String) {
         if (key == "#") {
             commitPending()
-            caseMode = (caseMode + 1) % 4
-            updateStatus()
-            return
-        }
-
-        if (caseMode == 3 && key in "0".."9") {
-            currentInputConnection?.commitText(key, 1)
-            return
-        }
-
-        val chars = keyMap[key] ?: return
-        handler.removeCallbacks(commitRunnable)
-
-        if (pendingKey == key) {
-pendingIndex = (pendingIndex + 1) % chars.size
-} else {
-commitPending()
-pendingKey = key
-pendingIndex = 0
-}
-val rawChar = chars[pendingIndex]
-val formatted = formatChar(rawChar)
-previewView.text = "[$formatted]"
-currentInputConnection?.setComposingText(formatted, 1)
-handler.postDelayed(commitRunnable, 850)
-}
-private fun handleLongPress(key: String) {
-handler.removeCallbacks(commitRunnable)
-pendingKey = null
-previewView.text = ""
-currentInputConnection?.finishComposingText()
-if (key == "#") {
-muted = !muted
-updateStatus()
-} else {
-currentInputConnection?.commitText(key, 1)
-}
-}
-private fun commitPending() {
-val key = pendingKey ?: return
-val chars = keyMap[key] ?: return
-val formatted = formatChar(chars[pendingIndex])
-currentInputConnection?.commitText(formatted, 1)
-pendingKey = null
-previewView.text = ""
-if (caseMode == 0 && formatted.any { it.isLetter() }) {
-caseMode = 1
-updateStatus()
-} else if (formatted in listOf(".", "!", "?")) {
-caseMode = 0
-updateStatus()
-}
-}
-private fun formatChar(ch: String): String {
-return when (caseMode) {
-0, 2 -> ch.uppercase()
-else -> ch.lowercase()
-}
-}
-private fun updateStatus() {
-val modeText = when (caseMode) {
-0 -> "Абв"
-1 -> "абв"
-2 -> "АБВ"
-else -> "123"
-}
-val muteText = if (muted) " | БЕЗ ЗВУКА" else ""
-statusView.text = "NOKIA | $modeText$muteText"
-}
-private fun feedback() {
-val vib = getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-vib?.vibrate(VibrationEffect.createOneShot(25, VibrationEffect.DEFAULT_AMPLITUDE))
+            caseMode = (caseMode + 1) % 4.setUsage(AudioAttributes.USAGE_ALARM)
+.setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+.build()
+)
+.setAudioFormat(
+AudioFormat.Builder()
+.setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+.setSampleRate(sampleRate)
+.setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+.build()
+)
+.setBufferSizeInBytes(bufferSize)
+.setTransferMode(AudioTrack.MODE_STREAM)
+.build()
 } else {
 @Suppress("DEPRECATION")
-vib?.vibrate(25)
+AudioTrack(
+AudioManager.STREAM_ALARM,
+sampleRate,
+AudioFormat.CHANNEL_OUT_MONO,
+AudioFormat.ENCODING_PCM_16BIT,
+bufferSize,
+AudioTrack.MODE_STREAM
+)
 }
-if (isTimeExceeded()) {
-try {
-alarmGen?.startTone(ToneGenerator.TONE_CDMA_EMERGENCY_RINGBACK, 1200)
-} catch (_: Exception) {}
-return
+activeTrack = track
+track.play()
+val chunk = ShortArray(1024)
+var phase = 0.0
+var written = 0
+while (written < totalSamples && isSirenPlaying) {
+val count = minOf(chunk.size, totalSamples - written)
+for (i in 0 until count) {
+val t = (written + i).toDouble() / sampleRate
+// Волна сирены: полный цикл подъёма и спада каждые 3.3 секунды (3 волны за 10 сек)
+val lfo = 0.5 * (1.0 - kotlin.math.cos(2.0 * PI * 0.3 * t))
+val freq = 380.0 + 570.0 * lfo
+phase += 2.0 * PI * freq / sampleRate
+if (phase > 2.0 * PI) phase -= 2.0 * PI
+// Добавляем гармоники для жёсткого металлического тембра уличной сирены
+val raw = 0.75 * sin(phase) + 0.25 * sin(2.0 * phase)
+chunk[i] = (raw * Short.MAX_VALUE * 0.95).toInt().toShort()
 }
-if (!muted) {
-try {
-toneGen?.startTone(ToneGenerator.TONE_PROP_BEEP, 40)
-} catch (_: Exception) {}
+track.write(chunk, 0, count)
+written += count
 }
+track.stop()
+track.release()
+} catch (_: Exception) {
+} finally {
+activeTrack = null
+isSirenPlaying = false
+handler.post {
+if (::screenLayout.isInitialized) {
+screenLayout.background = createScreenBg("#9BBC0F")
+statusView.setTextColor(Color.parseColor("#0F380F"))
+updateStatus()
+}
+}
+}
+}.start()
 }
 private fun dp(value: Int): Int {
 return TypedValue.applyDimension(
@@ -361,11 +346,15 @@ TypedValue.COMPLEX_UNIT_DIP, value.toFloat(), resources.displayMetrics
 ).toInt()
 }
 override fun onDestroy() {
+isSirenPlaying = false
+try {
+activeTrack?.stop()
+activeTrack?.release()
+} catch (: Exception) {}
 try {
 unregisterReceiver(screenReceiver)
-} catch (_: Exception) {}
+} catch (: Exception) {}
 toneGen?.release()
-alarmGen?.release()
 super.onDestroy()
 }
 }
