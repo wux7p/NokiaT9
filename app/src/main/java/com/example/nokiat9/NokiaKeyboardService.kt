@@ -276,8 +276,7 @@ class NokiaKeyboardService : InputMethodService() {
             caseMode = (caseMode + 1) % 4
             updateStatus()
             return
-        }
-@Suppress("DEPRECATION")
+        }@Suppress("DEPRECATION")
 AudioTrack(
 AudioManager.STREAM_ALARM, sampleRate,
 AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT,
