@@ -1,6 +1,9 @@
 package com.example.nokiat9
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -10,6 +13,8 @@ import android.media.ToneGenerator
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.util.TypedValue
@@ -48,12 +53,56 @@ class NokiaKeyboardService : InputMethodService() {
     private lateinit var statusView: TextView
     private lateinit var previewView: TextView
     private var toneGen: ToneGenerator? = null
+    private var alarmGen: ToneGenerator? = null
+
+    // Таймер активного экрана (15 минут = 900 000 мс)
+    private val limitMs = 15 * 60 * 1000L
+    private var accumulatedActiveMs = 0L
+    private var screenOnStartMs = 0L
+    private var isScreenOn = false
+
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_ON -> {
+                    if (!isScreenOn) {
+                        isScreenOn = true
+                        screenOnStartMs = SystemClock.elapsedRealtime()
+                    }
+                }
+                Intent.ACTION_SCREEN_OFF -> {
+                    if (isScreenOn) {
+                        accumulatedActiveMs += SystemClock.elapsedRealtime() - screenOnStartMs
+                        isScreenOn = false
+                    }
+                }
+            }
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
         try {
             toneGen = ToneGenerator(AudioManager.STREAM_SYSTEM, 45)
+            alarmGen = ToneGenerator(AudioManager.STREAM_ALARM, 100)
         } catch (_: Exception) {}
+
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+        isScreenOn = pm?.isInteractive ?: true
+        if (isScreenOn) {
+            screenOnStartMs = SystemClock.elapsedRealtime()
+        }
+
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
+        }
+        registerReceiver(screenReceiver, filter)
+    }
+
+    private fun isTimeExceeded(): Boolean {
+        val currentSession = if (isScreenOn) (SystemClock.elapsedRealtime() - screenOnStartMs) else 0L
+        return (accumulatedActiveMs + currentSession) >= limitMs
     }
 
     override fun onCreateInputView(): View {
@@ -231,74 +280,74 @@ class NokiaKeyboardService : InputMethodService() {
         handler.removeCallbacks(commitRunnable)
 
         if (pendingKey == key) {
-            pendingIndex = (pendingIndex + 1) % chars.size
-        } else {
-            commitPending()
-            pendingKey = key
-            pendingIndex = 0
-        }
-
-        val rawChar = chars[pendingIndex]
-        val formatted = formatChar(rawChar)
-        previewView.text = "[$formatted]"
-        currentInputConnection?.setComposingText(formatted, 1)
-        handler.postDelayed(commitRunnable, 850)
-    }
-
-    private fun handleLongPress(key: String) {
-        handler.removeCallbacks(commitRunnable)
-        pendingKey = null
-        previewView.text = ""
-        currentInputConnection?.finishComposingText()
-
-        if (key == "#") {
-            muted = !muted
-            updateStatus()
-        } else {
-            currentInputConnection?.commitText(key, 1)
-        }
-    }
-
-    private fun commitPending() {
-        val key = pendingKey ?: return
-        val chars = keyMap[key] ?: return
-        val formatted = formatChar(chars[pendingIndex])
-        currentInputConnection?.commitText(formatted, 1)
-        pendingKey = null
-        previewView.text = ""
-        if (caseMode == 0 && formatted.any { it.isLetter() }) {
-            caseMode = 1
-            updateStatus()
-        } else if (formatted in listOf(".", "!", "?")) {
-            caseMode = 0
-            updateStatus()
-        }
-    }
-
-    private fun formatChar(ch: String): String {
-        return when (caseMode) {
-            0, 2 -> ch.uppercase()
-            else -> ch.lowercase()
-        }
-    }
-
-    private fun updateStatus() {
-        val modeText = when (caseMode) {
-            0 -> "Абв"
-            1 -> "абв"
-            2 -> "АБВ"
-            else -> "123"
-        }
-        val muteText = if (muted) " | БЕЗ ЗВУКА" else ""
-        statusView.text = "NOKIA | $modeText$muteText"
-    }
-
-    private fun feedback() { val vib = getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+pendingIndex = (pendingIndex + 1) % chars.size
+} else {
+commitPending()
+pendingKey = key
+pendingIndex = 0
+}
+val rawChar = chars[pendingIndex]
+val formatted = formatChar(rawChar)
+previewView.text = "[$formatted]"
+currentInputConnection?.setComposingText(formatted, 1)
+handler.postDelayed(commitRunnable, 850)
+}
+private fun handleLongPress(key: String) {
+handler.removeCallbacks(commitRunnable)
+pendingKey = null
+previewView.text = ""
+currentInputConnection?.finishComposingText()
+if (key == "#") {
+muted = !muted
+updateStatus()
+} else {
+currentInputConnection?.commitText(key, 1)
+}
+}
+private fun commitPending() {
+val key = pendingKey ?: return
+val chars = keyMap[key] ?: return
+val formatted = formatChar(chars[pendingIndex])
+currentInputConnection?.commitText(formatted, 1)
+pendingKey = null
+previewView.text = ""
+if (caseMode == 0 && formatted.any { it.isLetter() }) {
+caseMode = 1
+updateStatus()
+} else if (formatted in listOf(".", "!", "?")) {
+caseMode = 0
+updateStatus()
+}
+}
+private fun formatChar(ch: String): String {
+return when (caseMode) {
+0, 2 -> ch.uppercase()
+else -> ch.lowercase()
+}
+}
+private fun updateStatus() {
+val modeText = when (caseMode) {
+0 -> "Абв"
+1 -> "абв"
+2 -> "АБВ"
+else -> "123"
+}
+val muteText = if (muted) " | БЕЗ ЗВУКА" else ""
+statusView.text = "NOKIA | $modeText$muteText"
+}
+private fun feedback() {
+val vib = getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
 vib?.vibrate(VibrationEffect.createOneShot(25, VibrationEffect.DEFAULT_AMPLITUDE))
 } else {
 @Suppress("DEPRECATION")
 vib?.vibrate(25)
+}
+if (isTimeExceeded()) {
+try {
+alarmGen?.startTone(ToneGenerator.TONE_CDMA_EMERGENCY_RINGBACK, 1200)
+} catch (_: Exception) {}
+return
 }
 if (!muted) {
 try {
@@ -312,7 +361,11 @@ TypedValue.COMPLEX_UNIT_DIP, value.toFloat(), resources.displayMetrics
 ).toInt()
 }
 override fun onDestroy() {
+try {
+unregisterReceiver(screenReceiver)
+} catch (_: Exception) {}
 toneGen?.release()
+alarmGen?.release()
 super.onDestroy()
 }
 }
