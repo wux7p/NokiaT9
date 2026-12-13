@@ -93,7 +93,7 @@ class NokiaKeyboardService : InputMethodService() {
         super.onCreate()
         try {
             toneGen = ToneGenerator(AudioManager.STREAM_SYSTEM, 45)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
         }
 
         val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
@@ -286,17 +286,114 @@ class NokiaKeyboardService : InputMethodService() {
             setOnLongClickListener {
                 feedback()
                 handleLongPress(key)
-                isSirenPlaying = false
+OP_BEEP, 40)
+} catch (e: Exception) {
+}
+}
+}
+private fun startAirRaidSiren() {
+if (isSirenPlaying) return
+isSirenPlaying = true
+handler.post {
+if (::screenLayout.isInitialized) {
+screenLayout.background = createScreenBg("#D92626")
+statusView.setTextColor(Color.WHITE)
+statusView.text = "ТРЕВОГА!"
+}
+}
+Thread {
+val sampleRate = 22050
+val durationSec = 10
+val totalSamples = sampleRate * durationSec
+val bufferSize = AudioTrack.getMinBufferSize(
+sampleRate,
+AudioFormat.CHANNEL_OUT_MONO,
+AudioFormat.ENCODING_PCM_16BIT
+).coerceAtLeast(4096)
+try {
+val track = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+AudioTrack.Builder()
+.setAudioAttributes(
+AudioAttributes.Builder()
+.setUsage(AudioAttributes.USAGE_ALARM)
+.setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+.build()
+)
+.setAudioFormat(
+AudioFormat.Builder()
+.setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+.setSampleRate(sampleRate)
+.setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+.build()
+)
+.setBufferSizeInBytes(bufferSize)
+.setTransferMode(AudioTrack.MODE_STREAM)
+.build()
+} else {
+@Suppress("DEPRECATION")
+AudioTrack(
+AudioManager.STREAM_ALARM,
+sampleRate,
+AudioFormat.CHANNEL_OUT_MONO,
+AudioFormat.ENCODING_PCM_16BIT,
+bufferSize,
+AudioTrack.MODE_STREAM
+)
+}
+activeTrack = track
+track.play()
+val chunk = ShortArray(1024)
+var phase = 0.0
+var written = 0
+while (written < totalSamples && isSirenPlaying) {
+val count = minOf(chunk.size, totalSamples - written)
+for (i in 0 until count) {
+val t = (written + i).toDouble() / sampleRate
+val lfo = 0.5 * (1.0 - cos(2.0 * PI * 0.3 * t))
+val freq = 380.0 + 570.0 * lfo
+phase += 2.0 * PI * freq / sampleRate
+if (phase > 2.0 * PI) phase -= 2.0 * PI
+val raw = 0.75 * sin(phase) + 0.25 * sin(2.0 * phase)
+chunk[i] = (raw * Short.MAX_VALUE * 0.95).toInt().toShort()
+}
+track.write(chunk, 0, count)
+written += count
+}
+track.stop()
+track.release()
+} catch (e: Exception) {
+} finally {
+activeTrack = null
+isSirenPlaying = false
+handler.post {
+if (::screenLayout.isInitialized) {
+screenLayout.background = createScreenBg("#9BBC0F")
+statusView.setTextColor(Color.parseColor("#0F380F"))
+updateStatus()
+}
+}
+}
+}.start()
+}
+private fun dp(value: Int): Int {
+return TypedValue.applyDimension(
+TypedValue.COMPLEX_UNIT_DIP,
+value.toFloat(),
+resources.displayMetrics
+).toInt()
+}
+override fun onDestroy() {
+isSirenPlaying = false
 try {
 activeTrack?.stop()
 activeTrack?.release()
-} catch (_: Exception) {
+} catch (e: Exception) {
 }
 try {
 unregisterReceiver(screenReceiver)
-} catch (_: Exception) {
+} catch (e: Exception) {
 }
 toneGen?.release()
 super.onDestroy()
 }
-        }
+}
