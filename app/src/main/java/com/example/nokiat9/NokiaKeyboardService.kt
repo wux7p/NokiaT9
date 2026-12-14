@@ -24,7 +24,14 @@ import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.media.AudioFormat
+import android.media.AudioTrack
+import kotlin.math.sin
 
+class NokiaKeyboardService : InputMethodService() {
 class NokiaKeyboardService : InputMethodService() {
 
     private val keyMap = mapOf(
@@ -356,7 +363,7 @@ handler.removeCallbacks(commitRunnable)
         }
     }
 
-    private fun triggerAlarm() {
+        private fun triggerAlarm() {
         if (isAlarmActive) return
         isAlarmActive = true
         if (::screenLayout.isInitialized) {
@@ -364,21 +371,46 @@ handler.removeCallbacks(commitRunnable)
             statusView.setTextColor(Color.WHITE)
             statusView.text = "ТРЕВОГА!"
         }
-        try {
-            alarmGen?.startTone(ToneGenerator.TONE_CDMA_EMERGENCY_RINGBACK, 10000)
-        } catch (e: Exception) {}
-
-        handler.postDelayed({
-            isAlarmActive = false
-            if (::screenLayout.isInitialized) {
-                screenLayout.background = createScreenBg("#9BBC0F")
-                statusView.setTextColor(Color.parseColor("#0F380F"))
-                updateStatus()
+        Thread {
+            try {
+                val sr = 16000
+                val total = sr * 10
+                val track = AudioTrack(
+                    AudioManager.STREAM_ALARM, sr,
+                    AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT,
+                    4096, AudioTrack.MODE_STREAM
+                )
+                track.play()
+                val buf = ShortArray(512)
+                var phase = 0.0
+                var i = 0
+                while (i < total) {
+                    val n = minOf(buf.size, total - i)
+                    for (j in 0 until n) {
+                        val t = (i + j).toDouble() / sr
+                        val wave = 0.5 * (1.0 - kotlin.math.cos(2.0 * Math.PI * 0.3 * t))
+                        val freq = 350.0 + 600.0 * wave
+                        phase += 2.0 * Math.PI * freq / sr
+                        buf[j] = (sin(phase) * 30000).toInt().toShort()
+                    }
+                    track.write(buf, 0, n)
+                    i += n
+                }
+                track.stop()
+                track.release()
+            } catch (e: Exception) {}
+            handler.post {
+                isAlarmActive = false
+                if (::screenLayout.isInitialized) {
+                    screenLayout.background = createScreenBg("#9BBC0F")
+                    statusView.setTextColor(Color.parseColor("#0F380F"))
+                    updateStatus()
+                }
             }
-        }, 10000)
+        }.start()
     }
 
-    private fun dp(value: Int): Int {
+            private fun dp(value: Int): Int {
         return TypedValue.applyDimension(
             TypedValue.COMPLEX_UNIT_DIP, value.toFloat(), resources.displayMetrics
         ).toInt()
