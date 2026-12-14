@@ -341,7 +341,7 @@ handler.removeCallbacks(commitRunnable)
         statusView.text = "NOKIA | $modeText$muteText"
     }
 
-    private fun feedback() {
+        private fun feedback() {
         val vib = getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             vib?.vibrate(VibrationEffect.createOneShot(25, VibrationEffect.DEFAULT_AMPLITUDE))
@@ -360,7 +360,7 @@ handler.removeCallbacks(commitRunnable)
         }
     }
 
-        private fun triggerAlarm() {
+    private fun triggerAlarm() {
         if (isAlarmActive) return
         isAlarmActive = true
         if (::screenLayout.isInitialized) {
@@ -407,7 +407,7 @@ handler.removeCallbacks(commitRunnable)
         }.start()
     }
 
-            private fun dp(value: Int): Int {
+    private fun dp(value: Int): Int {
         return TypedValue.applyDimension(
             TypedValue.COMPLEX_UNIT_DIP, value.toFloat(), resources.displayMetrics
         ).toInt()
@@ -421,5 +421,4 @@ handler.removeCallbacks(commitRunnable)
         alarmGen?.release()
         super.onDestroy()
     }
-}
 }
