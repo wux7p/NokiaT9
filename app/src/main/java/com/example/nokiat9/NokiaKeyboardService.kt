@@ -422,3 +422,4 @@ handler.removeCallbacks(commitRunnable)
         super.onDestroy()
     }
 }
+}
