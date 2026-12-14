@@ -8,7 +8,9 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
+import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioTrack
 import android.media.ToneGenerator
 import android.os.Build
 import android.os.Handler
@@ -24,11 +26,6 @@ import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.TextView
-import android.media.AudioFormat
-import android.media.AudioTrack
 import kotlin.math.sin
 
 class NokiaKeyboardService : InputMethodService() {
